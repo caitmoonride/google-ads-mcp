@@ -71,8 +71,17 @@ def _create_credentials() -> google.auth.credentials.Credentials:
 
     token_obj = get_access_token()
     if token_obj and token_obj.token:
-        # Create credentials using the access token provided by FastMCP
-        return Credentials(token=token_obj.token)
+        # Create credentials using the access token provided by FastMCP.
+        # Include client_id, client_secret, and token_uri so the credentials
+        # can auto-refresh when the access token expires (default 1 hour),
+        # preventing repeated re-authorization prompts.
+        return Credentials(
+            token=token_obj.token,
+            refresh_token=getattr(token_obj, "refresh_token", None),
+            client_id=os.environ.get("GOOGLE_ADS_MCP_OAUTH_CLIENT_ID"),
+            client_secret=os.environ.get("GOOGLE_ADS_MCP_OAUTH_CLIENT_SECRET"),
+            token_uri="https://oauth2.googleapis.com/token",
+        )
 
     with prevent_stdio_inheritance():
         credentials, _ = google.auth.default(scopes=[_ADS_SCOPE])
@@ -94,7 +103,14 @@ def _get_login_customer_id() -> str | None:
     return os.environ.get("GOOGLE_ADS_LOGIN_CUSTOMER_ID")
 
 
+_cached_client: GoogleAdsClient | None = None
+
+
 def _get_googleads_client() -> GoogleAdsClient:
+    global _cached_client
+    if _cached_client is not None:
+        return _cached_client
+
     args = {
         "credentials": _create_credentials(),
         "developer_token": _get_developer_token(),
@@ -107,9 +123,9 @@ def _get_googleads_client() -> GoogleAdsClient:
     if login_customer_id:
         args["login_customer_id"] = login_customer_id
 
-    client = GoogleAdsClient(**args)
+    _cached_client = GoogleAdsClient(**args)
 
-    return client
+    return _cached_client
 
 
 def get_googleads_service(serviceName: str) -> GoogleAdsServiceClient:
