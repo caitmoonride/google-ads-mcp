@@ -65,16 +65,24 @@ def prevent_stdio_inheritance():
 
 
 def _create_credentials() -> google.auth.credentials.Credentials:
-    """Returns Application Default Credentials with the Google Ads scope, or the FastMCP token if found."""
+    """Returns credentials for the Google Ads API.
+
+    On Cloud Run (detected via GOOGLE_ADS_MCP_BASE_URL env var), always uses
+    Application Default Credentials (the service account). Locally, uses the
+    FastMCP token if available, otherwise falls back to ADC.
+    """
+    # On Cloud Run, the FastMCP token is Claude's connector token — not a Google
+    # Ads OAuth token. Always use ADC (the Cloud Run service account) instead.
+    if os.environ.get("GOOGLE_ADS_MCP_BASE_URL"):
+        with prevent_stdio_inheritance():
+            credentials, _ = google.auth.default(scopes=[_ADS_SCOPE])
+        return credentials
+
     from fastmcp.server.dependencies import get_access_token
     from google.oauth2.credentials import Credentials
 
     token_obj = get_access_token()
     if token_obj and token_obj.token:
-        # Create credentials using the access token provided by FastMCP.
-        # Include client_id, client_secret, and token_uri so the credentials
-        # can auto-refresh when the access token expires (default 1 hour),
-        # preventing repeated re-authorization prompts.
         return Credentials(
             token=token_obj.token,
             refresh_token=getattr(token_obj, "refresh_token", None),
